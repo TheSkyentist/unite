@@ -1,7 +1,7 @@
 # Priors
 
 Every parameter in `unite` carries a **prior distribution** that controls the range and shape
-of the posterior. `unite` provides three built-in prior types plus a mechanism for
+of the posterior. `unite` provides five built-in prior types plus a mechanism for
 **dependent priors** that reference other parameters.
 
 ---
@@ -22,6 +22,37 @@ p = prior.Uniform(low=0.0, high=1000.0)
   prior expectation.
 - Bounds can be floats or parameter expressions
   (see [Dependent Priors](#dependent-priors) below).
+
+### LogUniform
+
+A prior that is flat in `log(x)` between `low` and `high`, so each decade is equally likely:
+
+```python
+p = prior.LogUniform(low=1e-3, high=1e2)
+```
+
+- Suited to strictly positive quantities spanning orders of magnitude, such as optical
+  depths, continuum scales, and positive line fluxes.
+- `low` must be positive and less than `high`; plain-float bounds are checked on construction.
+- The sampled value is the parameter itself (not its logarithm), and `init` is in the same units.
+- Bounds can be floats or parameter expressions; expressions must stay positive.
+
+### LogNormal
+
+A prior whose logarithm is normally distributed, with support on `(0, inf)`:
+
+```python
+import numpy as np
+
+p = prior.LogNormal(loc=np.log(300.0), scale=0.3)
+```
+
+- `loc` and `scale` describe the normal in **log space**: the median is `exp(loc)` and
+  `scale` is the spread in natural-log units (`0.3` is roughly a 30% uncertainty).
+- Never proposes a non-positive value, which makes it a safe informative prior for FWHM,
+  optical depth, and scales. It has no upper limit, so use `LogUniform` or
+  `TruncatedNormal` if you need a hard cap.
+- `loc` can be a parameter expression; `scale` is a positive float.
 
 ### TruncatedNormal
 

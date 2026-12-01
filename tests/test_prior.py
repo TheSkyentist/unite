@@ -4,6 +4,8 @@ import pytest
 
 from unite.prior import (
     Fixed,
+    LogNormal,
+    LogUniform,
     Parameter,
     TruncatedNormal,
     Uniform,
@@ -470,6 +472,102 @@ def test_uniform_roundtrip():
 def test_uniform_repr():
     p = Uniform(0, 1)
     assert 'Uniform' in repr(p)
+
+
+# ---------------------------------------------------------------------------
+# LogUniform
+# ---------------------------------------------------------------------------
+
+
+def test_loguniform_to_dist():
+    import numpyro.distributions as dist
+
+    d = LogUniform(1e-3, 1e2).to_dist({})
+    assert isinstance(d, dist.LogUniform)
+    assert float(d.support.lower_bound) == pytest.approx(1e-3)
+    assert float(d.support.upper_bound) == pytest.approx(1e2)
+
+
+@pytest.mark.parametrize('low, high', [(0, 1), (-1, 1), (2, 2), (5, 1)])
+def test_loguniform_invalid_bounds(low, high):
+    with pytest.raises(ValueError):
+        LogUniform(low, high)
+
+
+def test_loguniform_dependent_bound():
+    tok = _make_tok('x')
+    p = LogUniform(low=tok * 2.0, high=1000)
+    assert tok in p.dependencies()
+    d = p.to_dist({tok: 50.0})
+    assert float(d.support.lower_bound) == pytest.approx(100.0)
+
+
+def test_loguniform_init():
+    assert LogUniform(1e-3, 1e2, init=0.1).init == pytest.approx(0.1)
+    with pytest.raises(ValueError):
+        LogUniform(1e-3, 1e2, init=1e-3)
+
+
+def test_loguniform_roundtrip():
+    p = LogUniform(1e-3, 1e2, init=0.1)
+    p2 = prior_from_dict(p.to_dict())
+    assert isinstance(p2, LogUniform)
+    assert p2.low == pytest.approx(1e-3)
+    assert p2.high == pytest.approx(1e2)
+    assert p2.init == pytest.approx(0.1)
+    assert 'LogUniform' in repr(p2)
+
+
+# ---------------------------------------------------------------------------
+# LogNormal
+# ---------------------------------------------------------------------------
+
+
+def test_lognormal_to_dist():
+    import numpyro.distributions as dist
+
+    d = LogNormal(1.5, 0.3).to_dist({})
+    assert isinstance(d, dist.LogNormal)
+    assert float(d.loc) == pytest.approx(1.5)
+    assert float(d.scale) == pytest.approx(0.3)
+
+
+@pytest.mark.parametrize('scale', [0, -0.1])
+def test_lognormal_invalid_scale(scale):
+    with pytest.raises(ValueError):
+        LogNormal(0.0, scale)
+
+
+def test_lognormal_dependent_loc():
+    tok = _make_tok('x')
+    p = LogNormal(loc=tok + 1.0, scale=0.2)
+    assert tok in p.dependencies()
+    assert float(p.to_dist({tok: 2.0}).loc) == pytest.approx(3.0)
+
+
+def test_lognormal_init():
+    assert LogNormal(0.0, 1.0, init=2.0).init == pytest.approx(2.0)
+    with pytest.raises(ValueError):
+        LogNormal(0.0, 1.0, init=0.0)
+    with pytest.raises(ValueError):
+        LogNormal(0.0, 1.0, init=-1.0)
+
+
+def test_lognormal_init_validated_at_build():
+    from unite.model import _validate_init_values
+
+    tok = _make_tok('x')
+    _validate_init_values({'x': LogNormal(0.0, 1.0, init=2.0)}, ['x'], {'x': tok})
+
+
+def test_lognormal_roundtrip():
+    p = LogNormal(1.5, 0.3, init=2.0)
+    p2 = prior_from_dict(p.to_dict())
+    assert isinstance(p2, LogNormal)
+    assert p2.loc == pytest.approx(1.5)
+    assert p2.scale == pytest.approx(0.3)
+    assert p2.init == pytest.approx(2.0)
+    assert 'LogNormal' in repr(p2)
 
 
 # ---------------------------------------------------------------------------

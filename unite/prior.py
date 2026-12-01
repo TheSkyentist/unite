@@ -512,6 +512,166 @@ class Uniform(Prior):
         return f'Uniform(low={self.low!r}, high={self.high!r}{_init_repr(self.init)})'
 
 
+class LogUniform(Prior):
+    """Log-uniform (Jeffreys) prior with bounds that may reference other parameters.
+
+    The logarithm of the parameter is uniform between ``log(low)`` and
+    ``log(high)``, so every decade is equally probable.  The sampled value is
+    the parameter itself (not its logarithm), and ``init`` is in the same units.
+
+    Parameters
+    ----------
+    low : float, or arithmetic expression on Parameter tokens
+        Lower bound.  Must be strictly positive.
+    high : float, or arithmetic expression on Parameter tokens
+        Upper bound.  Must be greater than ``low``.
+    init : float, optional
+        Starting value for the sampler.  Opt-in, with the same semantics as
+        :class:`Uniform`: it must lie strictly inside the bounds.
+
+    Raises
+    ------
+    ValueError
+        If a plain-float ``low`` is not positive, or ``low >= high`` for plain
+        floats.  Bounds given as parameter expressions cannot be checked until
+        the model is built; the caller is responsible for keeping them positive.
+
+    Examples
+    --------
+    Optical depth spanning several decades:
+
+    >>> LogUniform(1e-3, 1e2)
+
+    Dependent bound (broad fwhm > 2 x narrow fwhm):
+
+    >>> LogUniform(low=narrow_fwhm * 2, high=2500)
+    """
+
+    def __init__(
+        self,
+        low: Bound | Parameter,
+        high: Bound | Parameter,
+        *,
+        init: float | None = None,
+    ) -> None:
+        self.low = _normalize_bound(low)
+        self.high = _normalize_bound(high)
+        if not isinstance(self.low, _Expr) and not self.low > 0:
+            msg = f'LogUniform requires a strictly positive lower bound, got {low!r}'
+            raise ValueError(msg)
+        if (
+            not isinstance(self.low, _Expr)
+            and not isinstance(self.high, _Expr)
+            and not self.low < self.high
+        ):
+            msg = f'LogUniform requires low < high, got low={low!r}, high={high!r}'
+            raise ValueError(msg)
+        self.init = _normalize_init(init, self.low, self.high)
+
+    def to_dist(self, context: dict) -> dist.Distribution:
+        return dist.LogUniform(
+            _resolve_bound(self.low, context), _resolve_bound(self.high, context)
+        )
+
+    def dependencies(self) -> set:
+        return _bound_deps(self.low) | _bound_deps(self.high)
+
+    def to_dict(self, param_namer: dict | None = None) -> dict:
+        return _serialize_init(
+            {
+                'type': 'LogUniform',
+                'low': _serialize_bound(self.low, param_namer),
+                'high': _serialize_bound(self.high, param_namer),
+            },
+            self.init,
+        )
+
+    @classmethod
+    def from_dict(cls, d: dict, token_registry: dict | None = None) -> LogUniform:
+        return cls(
+            low=_deserialize_bound(d['low'], token_registry),
+            high=_deserialize_bound(d['high'], token_registry),
+            init=d.get('init'),
+        )
+
+    def __repr__(self) -> str:
+        return (
+            f'LogUniform(low={self.low!r}, high={self.high!r}{_init_repr(self.init)})'
+        )
+
+
+class LogNormal(Prior):
+    """Log-normal prior: the logarithm of the parameter is normally distributed.
+
+    ``loc`` and ``scale`` describe the *underlying normal in log space*
+    (NumPyro's convention), not the mean and standard deviation of the parameter
+    itself.  The median of the parameter is ``exp(loc)``, and ``scale`` is the
+    spread in natural-log units (``scale = 0.1`` is roughly a 10% uncertainty).
+    The prior has support on ``(0, inf)``, so it never proposes a non-positive
+    value, but it has no upper limit.
+
+    Parameters
+    ----------
+    loc : float, or arithmetic expression on Parameter tokens
+        Mean of the logarithm of the parameter; the median is ``exp(loc)``.
+    scale : float
+        Standard deviation of the logarithm of the parameter.  Must be
+        strictly positive.
+    init : float, optional
+        Starting value for the sampler.  Opt-in, with the same semantics as
+        :class:`Uniform`: it must be strictly positive.
+
+    Raises
+    ------
+    ValueError
+        If ``scale`` is not strictly positive.
+
+    Examples
+    --------
+    A FWHM centred near 300 km/s with ~30% spread:
+
+    >>> import numpy as np
+    >>> LogNormal(loc=np.log(300.0), scale=0.3)
+    """
+
+    def __init__(
+        self, loc: Bound | Parameter, scale: float, *, init: float | None = None
+    ) -> None:
+        self.loc = _normalize_bound(loc)
+        self.scale = float(scale)
+        if not self.scale > 0:
+            msg = f'LogNormal requires a strictly positive scale, got {scale!r}'
+            raise ValueError(msg)
+        self.init = _normalize_init(init, 0.0, math.inf)
+
+    def to_dist(self, context: dict) -> dist.Distribution:
+        return dist.LogNormal(loc=_resolve_bound(self.loc, context), scale=self.scale)
+
+    def dependencies(self) -> set:
+        return _bound_deps(self.loc)
+
+    def to_dict(self, param_namer: dict | None = None) -> dict:
+        return _serialize_init(
+            {
+                'type': 'LogNormal',
+                'loc': _serialize_bound(self.loc, param_namer),
+                'scale': self.scale,
+            },
+            self.init,
+        )
+
+    @classmethod
+    def from_dict(cls, d: dict, token_registry: dict | None = None) -> LogNormal:
+        return cls(
+            loc=_deserialize_bound(d['loc'], token_registry),
+            scale=d['scale'],
+            init=d.get('init'),
+        )
+
+    def __repr__(self) -> str:
+        return f'LogNormal(loc={self.loc!r}, scale={self.scale}{_init_repr(self.init)})'
+
+
 class TruncatedNormal(Prior):
     """Truncated normal prior with bounds that may reference other parameters.
 
@@ -681,6 +841,8 @@ class Fixed(Prior):
 
 _PRIOR_REGISTRY: dict[str, type[Prior]] = {
     'Uniform': Uniform,
+    'LogUniform': LogUniform,
+    'LogNormal': LogNormal,
     'TruncatedNormal': TruncatedNormal,
     'Fixed': Fixed,
 }

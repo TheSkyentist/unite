@@ -654,7 +654,9 @@ def _validate_init_values(
         distribution = prior.to_dist(known)
         assert distribution is not None  # Fixed priors handled above
         support = distribution.support
-        low, high = float(support.lower_bound), float(support.upper_bound)  # ty: ignore[missing-attribute]
+        low = float(support.lower_bound)  # ty: ignore[missing-attribute]
+        # Half-bounded supports (e.g. LogNormal's ``positive``) have no upper bound.
+        high = float(getattr(support, 'upper_bound', float('inf')))
         if not low < prior.init < high:
             msg = (
                 f'init={prior.init!r} for parameter {pname!r} lies outside its '
