@@ -2395,10 +2395,10 @@ class DLAPowerLaw(ContinuumForm):
     Notes
     -----
     **The** ``redshift`` **parameter is an offset from** ``z_sys``, not an
-    absolute redshift.  Unlike emission-line :class:`~unite.line.config.Redshift`
-    tokens — which carry the absolute systemic redshift — this parameter
-    shifts the DLA absorption feature relative to the galaxy redshift already
-    encoded in ``z_sys``.  A value of ``0`` places the DLA at exactly
+    absolute redshift.  Like emission-line :class:`~unite.line.config.Redshift`
+    tokens (also offsets from ``z_sys``), this parameter shifts the DLA
+    absorption feature relative to the galaxy redshift already encoded in
+    ``z_sys``.  A value of ``0`` places the DLA at exactly
     ``z_sys``; small positive or negative values allow the absorber to sit
     slightly in front of or behind the galaxy.
 
@@ -2409,8 +2409,8 @@ class DLAPowerLaw(ContinuumForm):
     the :class:`~unite.line.config.LineConfiguration` **before** building the
     :class:`~unite.continuum.config.ContinuumConfiguration` so that the token's
     site name is already set when the continuum config resolves its parameters.
-    Note that even when shared, the value is still treated as an *offset* from
-    ``z_sys`` inside this form's ``evaluate`` method.
+    A shared ``Redshift`` token is an offset from ``z_sys`` in both places, so
+    the DLA then sits at the same redshift as the line.
 
     **Model parameters** (sampled with priors, overridable via
     ``ContinuumRegion(params={...})``):

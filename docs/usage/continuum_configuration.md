@@ -414,8 +414,10 @@ Model parameters: `scale`, `beta`, `log_NHI`, `b`, `redshift`.
 :::{important}
 **`redshift` is an offset from `z_sys`, not an absolute redshift.** A value of `0` places the DLA
 exactly at the galaxy systemic redshift. Small positive or negative values shift the absorber in
-front of or behind the galaxy. This differs from emission-line
-{class}`~unite.line.config.Redshift` tokens, which carry the absolute systemic redshift.
+front of or behind the galaxy. This is the same convention as emission-line
+{class}`~unite.line.config.Redshift` tokens, which are also offsets from the `redshift` given to
+`Spectra` (a line's observed center is `λ_rest · (1 + z_sys + z_line)`); that is what makes it
+meaningful to share one token between a line and a DLA.
 :::
 
 #### Sharing the DLA redshift with a line redshift
@@ -431,8 +433,10 @@ from unite import line, continuum
 from unite.prior import Uniform, Fixed
 from astropy import units as u
 
-# 1. Define the shared redshift token on the line config first.
-z_galaxy = line.Redshift('galaxy', prior=Uniform(6.0, 6.5))
+# 1. Define the shared redshift token on the line config first.  Like every Redshift
+#    token it is an *offset* from the `redshift` given to Spectra (z_sys), not an
+#    absolute redshift, so its prior is centered on zero.
+z_galaxy = line.Redshift('galaxy', prior=Uniform(-0.01, 0.01))
 lc = line.LineConfiguration()
 lc.add_line('Lya', 1215.67 * u.AA, redshift=z_galaxy, fwhm_gauss=line.FWHM('lya'))
 
