@@ -274,6 +274,12 @@ def test_dla_fit_recovers_params(with_dla):
     ``b = 0`` produced a ZeroDivisionError or an all-NaN fit.  Separately, badly
     scaled Jacobian columns left everything except ``scale`` frozen, so the
     assertions below check recovery and not just finiteness.
+
+    The no-DLA window is redward of Lya, where the unconstrained DLA parameters
+    can trade off against ``beta``, so only quantities the data determine are
+    asserted there: the fit must reach at least as good a chi^2 as the model
+    that generated the data (which fails if the optimizer stops before
+    converging) and reproduce the true continuum.
     """
     wl = DLA_WL if with_dla else NO_DLA_WL
     center = float(wl.mean())
@@ -287,10 +293,12 @@ def test_dla_fit_recovers_params(with_dla):
         'redshift': 0.0,
     }
     if with_dla:
-        flux = form.evaluate(wl, center, true, wl[0], wl[-1], z_sys=Z_DLA, wl_unit=u.um)
+        truth = form.evaluate(
+            wl, center, true, wl[0], wl[-1], z_sys=Z_DLA, wl_unit=u.um
+        )
     else:
-        flux = 1e-19 * (wl / center) ** -0.8
-    flux = flux + np.random.default_rng(0).normal(0, 1e-21, flux.shape)
+        truth = 1e-19 * (wl / center) ** -0.8
+    flux = truth + np.random.default_rng(0).normal(0, 1e-21, truth.shape)
 
     result = fit_continuum_form(
         form,
@@ -307,11 +315,19 @@ def test_dla_fit_recovers_params(with_dla):
     assert result.chi2_red is None or np.isfinite(result.chi2_red)
     assert bool(jnp.all(jnp.isfinite(result.model)))
 
+    # The generating model lies in the fitted family, so a converged fit can do no
+    # worse than it.  (Stopping at the iteration cap did, in the lowest-deps CI.)
+    chi2_truth = float(jnp.sum(((flux - truth) / DLA_ERROR) ** 2)) / result.dof
+    assert result.chi2_red <= chi2_truth + 1e-3
+
     assert result.params['scale'] == pytest.approx(1e-19, rel=0.02)
-    assert result.params['beta'] == pytest.approx(-0.8, abs=0.05)
     if with_dla:
+        assert result.params['beta'] == pytest.approx(-0.8, abs=0.05)
         # b is only weakly constrained by damping wings, so it is not asserted.
         assert result.params['log_NHI'] == pytest.approx(20.5, abs=0.1)
+    else:
+        # beta is degenerate with the DLA wing here; check the curve instead.
+        assert float(jnp.max(jnp.abs(result.model / truth - 1.0))) < 0.02
 
 
 # ---------------------------------------------------------------------------

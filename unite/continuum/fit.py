@@ -210,7 +210,7 @@ def _fit_nonlinear(
     dof,
     z_sys=0.0,
     wl_unit=None,
-    max_iter=30,
+    max_iter=200,
     tol=1e-8,
 ):
     """Gauss-Newton iteration for nonlinear forms."""
