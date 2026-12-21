@@ -535,6 +535,11 @@ form = Blackbody()
 
 Model parameters: `scale`, `temperature`.
 
+`temperature` is the **rest-frame** temperature: the Planck function is evaluated at
+$\lambda_\text{obs}/(1+z)$ with $z$ the `redshift` given to `Spectra`, so the fitted value does
+not depend on the source redshift (an observed-frame fit would return $T/(1+z)$).
+`scale` is still the **observed** flux density at `norm_wav`.
+
 When fitting a single blackbody across disjoint spectral windows, share a
 {class}`~unite.continuum.ContinuumNormalizationWavelength` token to enforce a consistent
 reference wavelength — see [Sharing Parameters](#sharing-parameters-across-regions).
@@ -552,7 +557,8 @@ form = ModifiedBlackbody()
 
 Model parameters: `scale`, `temperature`, `beta`.
 
-Setting $\beta = 0$ recovers a pure {class}`~unite.continuum.Blackbody`.
+Setting $\beta = 0$ recovers a pure {class}`~unite.continuum.Blackbody`. `temperature` is the
+rest-frame temperature, as for `Blackbody`.
 
 ### AttenuatedBlackbody
 
@@ -560,7 +566,9 @@ Dust-attenuated blackbody with a power-law extinction curve:
 $f(\lambda) = \text{scale} \times B_\lambda(T) / B_{\lambda_\text{norm}}, T) \times \exp\!\bigl(-\tau_{\text{ext}} [(\lambda/\lambda_{\text{ext}})^\alpha - (\lambda_\text{norm}/\lambda_{\text{ext}})^\alpha]\bigr)$
 
 Extinction is normalised at `norm_wav`, so `scale` is the **observed**
-(attenuated) flux there.
+(attenuated) flux there. As for `Blackbody`, `temperature` is the rest-frame temperature, and the
+extinction curve is evaluated at rest-frame wavelengths, so the optical depth is that at the
+*rest-frame* `lambda_ext`.
 
 ```python
 from unite.continuum import AttenuatedBlackbody

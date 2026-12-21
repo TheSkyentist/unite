@@ -166,6 +166,37 @@ class TestFitNonlinear:
         assert result.params['scale'] == pytest.approx(1e-19, rel=0.02)
         assert result.params['beta'] == pytest.approx(-2.0, abs=0.05)
 
+    @pytest.mark.parametrize('z_sys', [0.0, 1.0, 3.0])
+    def test_blackbody_temperature_is_rest_frame(self, z_sys):
+        """A source with rest-frame T = 8000 K is fitted with T = 8000 K at any z.
+
+        The data come from the Planck function on rest-frame wavelengths, not from
+        the form under test, so this fails if the form uses observed wavelengths.
+        """
+        from unite.continuum.functions import planck_function
+
+        form = Blackbody()
+        wl = jnp.linspace(1.2, 2.4, 40) * (1.0 + z_sys) / 2.0  # fixed rest coverage
+        lo, hi = float(wl[0]), float(wl[-1])
+        center = 0.5 * (lo + hi)
+        flux = 1e-3 * planck_function(
+            wl / (1.0 + z_sys), 8000.0, center / (1.0 + z_sys)
+        )
+
+        result = fit_continuum_form(
+            form,
+            wl,
+            flux,
+            jnp.full(wl.shape, 1e-6),
+            center,
+            lo,
+            hi,
+            z_sys=z_sys,
+            wl_unit=u.um,
+        )
+        assert result.params['temperature'] == pytest.approx(8000.0, rel=0.02)
+        assert result.params['scale'] == pytest.approx(1e-3, rel=0.02)
+
     def test_modified_blackbody_fit_converges(self):
         """ModifiedBlackbody fit runs and returns valid params."""
         form = ModifiedBlackbody()

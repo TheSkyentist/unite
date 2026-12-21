@@ -576,6 +576,24 @@ class ContinuumForm(ABC):
             raise ValueError(msg)
         return _get_conversion_factor(wl_unit, to)
 
+    def _rest_frame_um(
+        self,
+        wavelength: ArrayLike,
+        norm_wav: ArrayLike,
+        z_sys: float,
+        wl_unit: u.UnitBase | None,
+    ) -> tuple[Array, Array]:
+        """Return ``(wavelength, norm_wav)`` as rest-frame microns.
+
+        ``wavelength`` and ``norm_wav`` are observed-frame values in ``wl_unit``
+        (the model applies ``1 + z_sys`` to the rest-frame ``norm_wav``
+        parameter before calling the form).  Forms with a physical
+        interpretation (temperature, dust optical depth) evaluate on these so
+        their parameters do not depend on the source redshift.
+        """
+        factor = self._unit_factor(u.um, wl_unit) / (1.0 + z_sys)
+        return jnp.asarray(wavelength) * factor, jnp.asarray(norm_wav) * factor
+
     def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
         """Adapt the form to the specific continuum region.
 
@@ -1676,6 +1694,12 @@ class Blackbody(ContinuumForm):
     regions — essential for physically consistent normalization when fitting
     a single blackbody across disjoint spectral windows.
 
+    **Rest-frame parametrization.**  The Planck function is evaluated at
+    ``λ_obs / (1 + z_sys)``, so ``temperature`` is the *rest-frame* temperature
+    and does not depend on the source redshift (an observed-frame fit would
+    return ``T / (1 + z)``).  ``scale`` remains the *observed* flux density at
+    ``norm_wav``.
+
     This form has no constructor parameters.
 
     Notes
@@ -1686,7 +1710,7 @@ class Blackbody(ContinuumForm):
     * ``scale`` — Continuum flux at ``norm_wav``
       (in units of ``continuum_scale``).
       Default prior: ``Uniform(0, 10)``.
-    * ``temperature`` — Blackbody temperature in Kelvin.
+    * ``temperature`` — Rest-frame blackbody temperature in Kelvin.
       Default prior: ``Uniform(100, 50000)``.
     * ``norm_wav`` — Reference wavelength.
       Default prior: ``Fixed(region_center)``.
@@ -1727,9 +1751,9 @@ class Blackbody(ContinuumForm):
         wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # LSF convolution is not supported for Blackbody.
-        factor = self._unit_factor(u.um, wl_unit)
-        wl_um = wavelength * factor
-        nw_um = params['norm_wav'] * factor
+        wl_um, nw_um = self._rest_frame_um(
+            wavelength, params['norm_wav'], z_sys, wl_unit
+        )
         bb = planck_function(wl_um, params['temperature'], nw_um)
         return params['scale'] * bb
 
@@ -1757,6 +1781,12 @@ class ModifiedBlackbody(ContinuumForm):
     :class:`~unite.continuum.config.ContinuumNormalizationWavelength` token
     across regions to enforce a consistent reference wavelength.
 
+    **Rest-frame parametrization.**  The Planck function is evaluated at
+    ``λ_obs / (1 + z_sys)``, so ``temperature`` is the *rest-frame* temperature
+    and does not depend on the source redshift (an observed-frame fit would
+    return ``T / (1 + z)``).  ``scale`` remains the *observed* flux density at
+    ``norm_wav``.
+
     This form has no constructor parameters.
 
     Notes
@@ -1767,7 +1797,7 @@ class ModifiedBlackbody(ContinuumForm):
     * ``scale`` — Continuum flux at ``norm_wav``
       (in units of ``continuum_scale``).
       Default prior: ``Uniform(0, 10)``.
-    * ``temperature`` — Blackbody temperature in Kelvin.
+    * ``temperature`` — Rest-frame blackbody temperature in Kelvin.
       Default prior: ``Uniform(100, 50000)``.
     * ``beta`` — Power-law modifier index (dimensionless).
       Default prior: ``Uniform(-4, 4)``.
@@ -1812,9 +1842,9 @@ class ModifiedBlackbody(ContinuumForm):
         wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # LSF convolution is not supported for ModifiedBlackbody.
-        factor = self._unit_factor(u.um, wl_unit)
-        wl_um = wavelength * factor
-        nw_um = params['norm_wav'] * factor
+        wl_um, nw_um = self._rest_frame_um(
+            wavelength, params['norm_wav'], z_sys, wl_unit
+        )
         bb = planck_function(wl_um, params['temperature'], nw_um)
         modifier = (wl_um / nw_um) ** params['beta']
         return params['scale'] * bb * modifier
@@ -1842,6 +1872,13 @@ class AttenuatedBlackbody(ContinuumForm):
     Wavelength parameters may be in any unit; automatic unit conversion
     to microns is applied internally.
 
+    **Rest-frame parametrization.**  The Planck function and the extinction
+    curve are both evaluated at ``λ_obs / (1 + z_sys)``, so ``temperature`` is
+    the rest-frame temperature and ``tau_v`` is the optical depth at *rest-frame*
+    ``lambda_ext`` (the dust is assumed to sit at the source).  Neither depends
+    on the source redshift.  ``scale`` remains the *observed* flux density at
+    ``norm_wav``.
+
     Parameters
     ----------
     lambda_ext : astropy.units.Quantity
@@ -1852,9 +1889,9 @@ class AttenuatedBlackbody(ContinuumForm):
     Notes
     -----
     ``lambda_ext`` is a *static* configuration parameter (not
-    sampled).  It is stored in microns internally and, along with
-    evaluation wavelengths, automatically converted at model-build time via
-    :meth:`_prepare`.
+    sampled).  It is stored in microns internally; evaluation wavelengths are
+    converted to rest-frame microns from the ``wl_unit`` and ``z_sys`` passed to
+    :meth:`evaluate`.
 
     **Model parameters** (sampled with priors, overridable via
     ``ContinuumRegion(params={...})``):
@@ -1862,9 +1899,9 @@ class AttenuatedBlackbody(ContinuumForm):
     * ``scale`` — Observed continuum flux at ``norm_wav``
       (in units of ``continuum_scale``).
       Default prior: ``Uniform(0, 10)``.
-    * ``temperature`` — Blackbody temperature in Kelvin.
+    * ``temperature`` — Rest-frame blackbody temperature in Kelvin.
       Default prior: ``Uniform(100, 50000)``.
-    * ``tau_v`` — Optical depth at ``lambda_ext``.
+    * ``tau_v`` — Optical depth at rest-frame ``lambda_ext``.
       Default prior: ``Uniform(0, 5)``.
     * ``alpha`` — Dust extinction power-law index (negative = steeper at
       short λ).  Default prior: ``Uniform(-2, 0)``.
@@ -1929,9 +1966,9 @@ class AttenuatedBlackbody(ContinuumForm):
         wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # LSF convolution is not supported for AttenuatedBlackbody.
-        factor = self._unit_factor(u.um, wl_unit)
-        wl_um = wavelength * factor
-        nw_um = params['norm_wav'] * factor
+        wl_um, nw_um = self._rest_frame_um(
+            wavelength, params['norm_wav'], z_sys, wl_unit
+        )
         bb = planck_function(wl_um, params['temperature'], nw_um)
         ext_data = (wl_um / self._lambda_ext_um) ** params['alpha']
         ext_pivot = (nw_um / self._lambda_ext_um) ** params['alpha']
