@@ -1918,6 +1918,37 @@ class TestDLAPowerLaw:
         assert isinstance(priors['scale'], Uniform)
         assert isinstance(priors['log_NHI'], Uniform)
 
+    @pytest.mark.parametrize('b', [0.0, -5.0, -50.0, -200.0])
+    @pytest.mark.parametrize('log_nhi', [17.0, 20.0, 22.0])
+    def test_tau_finite_and_nonnegative_for_nonpositive_b(self, b, log_nhi):
+        # Unbounded least-squares fits can reach b <= 0.  b enters as 1/b, so the
+        # raw formula divides by zero at 0 and gives negative tau (exp(-tau) -> inf)
+        # in the line core for b < 0.  Only |b| is physical.
+        from unite.continuum.library import _tau_dla
+
+        # core +-2 A of Lya and far wings, rest-frame Angstroms
+        rest = np.array([900.0, 1213.7, 1215.0, 1215.67, 1216.3, 1217.7, 1500.0])
+        tau = np.asarray(_tau_dla(rest, 10.0**log_nhi, b))
+        assert np.all(np.isfinite(tau))
+        assert np.all(tau >= 0.0)
+
+    @pytest.mark.parametrize('b', [-5.0, -50.0])
+    def test_tau_symmetric_in_b_sign(self, b):
+        from unite.continuum.library import _tau_dla
+
+        rest = np.array([1213.7, 1215.67, 1217.7, 1500.0])
+        np.testing.assert_allclose(
+            _tau_dla(rest, 1e20, b), _tau_dla(rest, 1e20, -b), rtol=1e-12
+        )
+
+    def test_evaluate_finite_for_negative_b_across_core(self):
+        f, params = _make_dla()
+        params['b'] = -20.0
+        wl = jnp.linspace(0.1213, 0.1220, 50)  # straddles the Lya core at z_sys=0
+        out = f.evaluate(wl, 0.12, params, _DLA_LOW, _DLA_HIGH, z_sys=0.0)
+        assert bool(jnp.all(jnp.isfinite(out)))
+        assert bool(jnp.all(out >= 0.0))
+
     def test_evaluate_returns_correct_shape(self):
         f, params = _make_dla()
         out = f.evaluate(_DLA_WL, 0.12, params, _DLA_LOW, _DLA_HIGH, z_sys=0.0)

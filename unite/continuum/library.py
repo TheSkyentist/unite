@@ -2264,6 +2264,9 @@ _K_LYA: float = (
 )
 
 
+_B_MIN_KMS = 1e-2  # km/s; floor on the Doppler parameter in _tau_dla
+
+
 def _tau_dla(wave_rest_aa: ArrayLike, nhi: ArrayLike, b_kms: ArrayLike) -> Array:
     """Compute the DLA Lyman-alpha optical depth at rest-frame wavelengths.
 
@@ -2280,12 +2283,17 @@ def _tau_dla(wave_rest_aa: ArrayLike, nhi: ArrayLike, b_kms: ArrayLike) -> Array
         HI column density in cm^-2.
     b_kms : ArrayLike
         Total Doppler parameter in km s^-1 (turbulent + thermal in quadrature).
+        Only its magnitude is used, floored at ``_B_MIN_KMS``.
 
     Returns
     -------
     Array
         Dimensionless optical depth at each wavelength.
     """
+    # b enters as 1/b, so a negative value flips the sign of tau in the line core
+    # (exp(-tau) overflows) and zero divides by zero.  Only |b| is physical, and
+    # unbounded least-squares fits can wander to either, so guard it here.
+    b_kms = jnp.maximum(jnp.abs(b_kms), _B_MIN_KMS)
     # wavelengths cancel: keep in Å; C_KMS/b_kms is also dimensionless
     x = C_KMS * (_LYA_AA - wave_rest_aa) / (wave_rest_aa * b_kms)
     a = _A_LYA * _LYA_KM / (4.0 * jnp.pi * b_kms)
