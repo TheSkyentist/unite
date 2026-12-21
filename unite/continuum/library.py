@@ -264,18 +264,15 @@ def _bernstein_to_mono_matrix(n: int) -> Array:
     ``bern_coeffs = [b0, b1, ..., b_n]`` represents
     ``Σ b_i * C(n,i) * t^i * (1-t)^{n-i}``.
     """
+    from math import comb
+
     import numpy as np
-    from scipy.special import comb
 
     M = np.zeros((n + 1, n + 1))  # noqa: N806
     # Monomial coeff for t^k: Σ_{i=0}^{k} C(n,i) C(n-i, k-i) (-1)^{k-i} b_i
     for k in range(n + 1):
         for i in range(k + 1):
-            M[k, i] = (
-                comb(n, i, exact=True)
-                * comb(n - i, k - i, exact=True)
-                * (-1) ** (k - i)
-            )
+            M[k, i] = comb(n, i) * comb(n - i, k - i) * (-1) ** (k - i)
     return jnp.array(M)
 
 
@@ -1444,7 +1441,7 @@ class Bernstein(ContinuumForm):
     supports_interval_lsf = True
 
     def __init__(self, degree: int = 4, stretch: float = 1.0) -> None:
-        from scipy.special import comb
+        from math import comb
 
         self._degree = degree
         if stretch <= 0:
@@ -1452,7 +1449,7 @@ class Bernstein(ContinuumForm):
             raise ValueError(msg)
         self._stretch = stretch
         self._binom = jnp.array(
-            [comb(degree, i, exact=True) for i in range(degree + 1)], dtype=float
+            [comb(degree, i) for i in range(degree + 1)], dtype=float
         )
         # Static Bernstein-to-monomial conversion matrix.
         self._bern2mono = _bernstein_to_mono_matrix(degree)

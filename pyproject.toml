@@ -11,6 +11,7 @@ dependencies = [
     "jax>=0.10.2",
     "numpy>=2.0",
     "numpyro>=0.21.0,<0.23",
+    "scipy>=1.15",
     "astropy>=7.2.0,<9",
     "pyyaml>=6.0.1,<7",
 ]
