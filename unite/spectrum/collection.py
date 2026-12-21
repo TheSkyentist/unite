@@ -364,12 +364,19 @@ class Spectra:
 
             center = float((obs_low + obs_high) / 2.0)
             result = fit_continuum_form(
-                form, wl[good], flux[good], error[good], center, obs_low, obs_high
+                form,
+                wl[good],
+                flux[good],
+                error[good],
+                center,
+                obs_low,
+                obs_high,
+                z_sys=z,
             )
 
             # Evaluate on all in-region pixels.
             model_region = form.evaluate(
-                wl[in_region], center, result.params, obs_low, obs_high
+                wl[in_region], center, result.params, obs_low, obs_high, z_sys=z
             )
 
             return model_region, in_region, good, result.chi2_red, result.params

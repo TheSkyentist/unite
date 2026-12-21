@@ -50,6 +50,7 @@ def fit_continuum_form(
     obs_low: float,
     obs_high: float,
     norm_wav: float | None = None,
+    z_sys: float = 0.0,
 ) -> ContinuumFitResult:
     """Fit a continuum form to data using least squares.
 
@@ -76,6 +77,10 @@ def fit_continuum_form(
         Upper observed-frame wavelength bound of the region.
     norm_wav : float, optional
         Reference wavelength.  Defaults to *center*.
+    z_sys : float, optional
+        Systemic redshift passed to ``form.evaluate``.  Only forms whose
+        shape depends on the rest frame (e.g. ``DLAPowerLaw``) use it.
+        Default ``0.0``.
 
     Returns
     -------
@@ -107,9 +112,20 @@ def fit_continuum_form(
             nw,
             fitted_names,
             dof,
+            z_sys,
         )
     return _fit_nonlinear(
-        form, wavelength, flux, error, center, obs_low, obs_high, nw, fitted_names, dof
+        form,
+        wavelength,
+        flux,
+        error,
+        center,
+        obs_low,
+        obs_high,
+        nw,
+        fitted_names,
+        dof,
+        z_sys=z_sys,
     )
 
 
@@ -119,7 +135,17 @@ def fit_continuum_form(
 
 
 def _fit_linear(
-    form, wavelength, flux, error, center, obs_low, obs_high, nw, fitted_names, dof
+    form,
+    wavelength,
+    flux,
+    error,
+    center,
+    obs_low,
+    obs_high,
+    nw,
+    fitted_names,
+    dof,
+    z_sys=0.0,
 ):
     """Weighted least squares for linear forms."""
     # Build design matrix: evaluate form with one parameter = 1, rest = 0.
@@ -128,7 +154,7 @@ def _fit_linear(
         params = {p: 0.0 for p in form.param_names()}
         params['norm_wav'] = nw
         params[target_name] = 1.0
-        col = form.evaluate(wavelength, center, params, obs_low, obs_high)
+        col = form.evaluate(wavelength, center, params, obs_low, obs_high, z_sys=z_sys)
         columns.append(col)
 
     design = jnp.stack(columns, axis=-1)  # (n_data, n_params)
@@ -170,24 +196,56 @@ def _fit_nonlinear(
     nw,
     fitted_names,
     dof,
+    z_sys=0.0,
     max_iter=30,
     tol=1e-8,
 ):
     """Gauss-Newton iteration for nonlinear forms."""
-    x = _initial_guess(fitted_names, flux)
+    x = _initial_guess(fitted_names, flux, form.initial_guess())
 
     def residual_fn(param_vec):
         params_dict = {name: param_vec[i] for i, name in enumerate(fitted_names)}
         params_dict['norm_wav'] = nw
-        model = form.evaluate(wavelength, center, params_dict, obs_low, obs_high)
+        model = form.evaluate(
+            wavelength, center, params_dict, obs_low, obs_high, z_sys=z_sys
+        )
         return (flux - model) / error
 
+    # Levenberg-Marquardt on column-equilibrated Jacobians.  Parameters span many
+    # orders of magnitude (e.g. a flux scale ~1e-19 next to a Doppler width ~50),
+    # and ``lstsq`` silently drops columns below its relative rank cutoff, which
+    # would freeze them; scaling each column to unit norm avoids that.  Damping
+    # then shrinks directions the data cannot constrain (and steps that would
+    # leave the model's valid domain) while still moving the constrained ones.
+    lam = 1e-3
+    r = residual_fn(x)
+    chi2 = float(jnp.sum(r**2))
     for _ in range(max_iter):
-        r = residual_fn(x)
         jac = jax.jacfwd(residual_fn)(x)
-        dx, _, _, _ = jnp.linalg.lstsq(jac, -r)
+        col = jnp.linalg.norm(jac, axis=0)
+        col = jnp.where(jnp.isfinite(col) & (col > 0), col, 1.0)
+        scaled = jac / col
+        n = scaled.shape[1]
+        accepted = False
+        for _ in range(20):
+            aug = jnp.concatenate([scaled, jnp.sqrt(lam) * jnp.eye(n)])
+            rhs = jnp.concatenate([-r, jnp.zeros(n)])
+            dx = jnp.linalg.lstsq(aug, rhs)[0] / col
+            r_new = residual_fn(x + dx)
+            chi2_new = float(jnp.sum(r_new**2))
+            if jnp.isfinite(chi2_new) and chi2_new <= chi2:
+                accepted = True
+                break
+            lam *= 10.0
+        if not accepted:
+            break
         x = x + dx
-        if float(jnp.max(jnp.abs(dx))) < tol * (float(jnp.max(jnp.abs(x))) + 1e-10):
+        converged = chi2 - chi2_new <= 1e-12 * chi2
+        r, chi2 = r_new, chi2_new
+        lam = max(lam / 3.0, 1e-12)
+        if converged or float(jnp.max(jnp.abs(dx))) < tol * (
+            float(jnp.max(jnp.abs(x))) + 1e-10
+        ):
             break
 
     params_dict: dict[str, float] = {
@@ -197,7 +255,9 @@ def _fit_nonlinear(
 
     # Evaluate final model.
     full_params = dict(params_dict)
-    model = form.evaluate(wavelength, center, full_params, obs_low, obs_high)
+    model = form.evaluate(
+        wavelength, center, full_params, obs_low, obs_high, z_sys=z_sys
+    )
 
     residuals = (flux - model) / error
     chi2_red = float(jnp.sum(residuals**2) / dof) if dof > 0 else None
@@ -207,13 +267,25 @@ def _fit_nonlinear(
     )
 
 
-def _initial_guess(fitted_names: list[str], flux: jnp.ndarray) -> jnp.ndarray:
-    """Generate initial parameter guess for nonlinear optimisation."""
+def _initial_guess(
+    fitted_names: list[str],
+    flux: jnp.ndarray,
+    overrides: dict[str, float] | None = None,
+) -> jnp.ndarray:
+    """Generate initial parameter guess for nonlinear optimisation.
+
+    ``overrides`` (from :meth:`ContinuumForm.initial_guess`) take precedence
+    over the generic defaults, except for ``scale`` which always tracks the
+    data.
+    """
+    overrides = overrides or {}
     median_flux = float(jnp.median(jnp.abs(flux)))
     x0 = []
     for name in fitted_names:
         if name == 'scale':
             x0.append(median_flux)
+        elif name in overrides:
+            x0.append(overrides[name])
         elif name == 'temperature':
             x0.append(5000.0)
         else:

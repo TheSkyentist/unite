@@ -1,12 +1,15 @@
 """Tests for unite.continuum.fit (fit_continuum_form and helpers)."""
 
+import astropy.units as u
 import jax.numpy as jnp
+import numpy as np
 import pytest
 
 from unite.continuum.fit import ContinuumFitResult, _initial_guess, fit_continuum_form
 from unite.continuum.library import (
     Blackbody,
     Chebyshev,
+    DLAPowerLaw,
     Linear,
     ModifiedBlackbody,
     Polynomial,
@@ -143,6 +146,24 @@ class TestFitNonlinear:
         assert result.params['scale'] == pytest.approx(1.5, rel=0.05)
         assert result.params['beta'] == pytest.approx(-1.0, abs=0.1)
 
+    def test_badly_scaled_parameters_all_fitted(self):
+        """Parameters of very different magnitude are all moved by the solver.
+
+        ``scale ~ 1e-19`` next to an O(1) ``beta`` makes the Jacobian columns
+        differ by many orders of magnitude; an unequilibrated ``lstsq`` drops the
+        small ones and leaves ``beta`` at its initial value.
+        """
+        form = PowerLaw()
+        true_params = {'scale': 1e-19, 'beta': -2.0, 'norm_wav': CENTER}
+        flux = form.evaluate(WL, CENTER, true_params, OBS_LOW, OBS_HIGH)
+
+        result = fit_continuum_form(
+            form, WL, flux, ERROR * 1e-19, CENTER, OBS_LOW, OBS_HIGH
+        )
+
+        assert result.params['scale'] == pytest.approx(1e-19, rel=0.02)
+        assert result.params['beta'] == pytest.approx(-2.0, abs=0.05)
+
     def test_modified_blackbody_fit_converges(self):
         """ModifiedBlackbody fit runs and returns valid params."""
         form = ModifiedBlackbody()
@@ -180,6 +201,64 @@ class TestFitNonlinear:
             form, WL, flux, ERROR * 1e-3, CENTER, OBS_LOW, OBS_HIGH, norm_wav=0.9
         )
         assert result.params['norm_wav'] == pytest.approx(0.9)
+
+
+# ---------------------------------------------------------------------------
+# DLAPowerLaw (GH issue 30)
+# ---------------------------------------------------------------------------
+
+Z_DLA = 5.36
+# microns.  The DLA window brackets Lya at Z_DLA; the no-DLA window lies redward
+# of it (rest 1415-1730 A, like the CIV windows in the issue).
+DLA_WL = jnp.linspace(0.74, 0.88, 300)
+NO_DLA_WL = jnp.linspace(0.90, 1.10, 300)
+DLA_ERROR = jnp.full(300, 1e-21)
+
+
+def _dla_form(wl):
+    form = DLAPowerLaw()
+    form._prepare(wl[0] * u.um, wl[-1] * u.um)
+    return form
+
+
+@pytest.mark.parametrize('with_dla', [True, False], ids=['dla', 'no_dla'])
+def test_dla_fit_recovers_params(with_dla):
+    """DLAPowerLaw fit returns finite, correctly recovered params (GH issue 30).
+
+    Parameters other than ``scale``/``temperature`` used to start at 0.0, so
+    ``b = 0`` produced a ZeroDivisionError or an all-NaN fit.  Separately, badly
+    scaled Jacobian columns left everything except ``scale`` frozen, so the
+    assertions below check recovery and not just finiteness.
+    """
+    wl = DLA_WL if with_dla else NO_DLA_WL
+    center = float(wl.mean())
+    form = _dla_form(wl)
+    true = {
+        'scale': 1e-19,
+        'beta': -0.8,  # differs from the initial guess so it must be fitted
+        'norm_wav': center,
+        'log_NHI': 20.5,
+        'b': 50.0,
+        'redshift': 0.0,
+    }
+    if with_dla:
+        flux = form.evaluate(wl, center, true, wl[0], wl[-1], z_sys=Z_DLA)
+    else:
+        flux = 1e-19 * (wl / center) ** -0.8
+    flux = flux + np.random.default_rng(0).normal(0, 1e-21, flux.shape)
+
+    result = fit_continuum_form(
+        form, wl, flux, DLA_ERROR, center, float(wl[0]), float(wl[-1]), z_sys=Z_DLA
+    )
+    assert all(np.isfinite(v) for v in result.params.values()), result.params
+    assert result.chi2_red is None or np.isfinite(result.chi2_red)
+    assert bool(jnp.all(jnp.isfinite(result.model)))
+
+    assert result.params['scale'] == pytest.approx(1e-19, rel=0.02)
+    assert result.params['beta'] == pytest.approx(-0.8, abs=0.05)
+    if with_dla:
+        # b is only weakly constrained by damping wings, so it is not asserted.
+        assert result.params['log_NHI'] == pytest.approx(20.5, abs=0.1)
 
 
 # ---------------------------------------------------------------------------

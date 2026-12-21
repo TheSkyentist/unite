@@ -463,6 +463,22 @@ class ContinuumForm(ABC):
         """
         return False
 
+    def initial_guess(self) -> dict[str, float]:
+        """Return starting values for the non-linear least-squares fit.
+
+        Used by :func:`~unite.continuum.fit.fit_continuum_form` for forms with
+        ``is_linear = False``.  Parameters not listed here start from the
+        generic defaults (``scale`` at the median flux, ``temperature`` at
+        5000, anything else at 0).  Override when 0 is a singular or
+        unphysical starting point for a parameter.
+
+        Returns
+        -------
+        dict of str to float
+            Starting values keyed by parameter name.
+        """
+        return {}
+
     def linear_coeff_to_param(self, name: str, coeff: float) -> float:
         """Map a solved design-matrix coefficient to the reported parameter value.
 
@@ -2366,6 +2382,12 @@ class DLAPowerLaw(ContinuumForm):
             'b': (False, u.km / u.s),
             'redshift': (False, None),
         }
+
+    @override
+    def initial_guess(self) -> dict[str, float]:
+        # b = 0 divides by zero in the Voigt damping parameter and N_HI = 1 cm^-2
+        # is unphysical; start inside the default-prior ranges instead.
+        return {'beta': -1.5, 'log_NHI': 20.0, 'b': 50.0}
 
     @override
     def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
