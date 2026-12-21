@@ -36,7 +36,7 @@ def _numerical_convolve(wavelength, flux, lsf_fwhm):
 
 
 def _integrate_per_pixel(
-    form, low, high, center, params, region_low, region_high, lsf_fwhm=0.0
+    form, low, high, center, params, region_low, region_high, lsf_fwhm=0.0, wl_unit=None
 ):
     """Test-only shim mapping legacy ``(low, high)`` calls to the new edges API.
 
@@ -58,7 +58,9 @@ def _integrate_per_pixel(
             keep_list.append(False)
     edges = jnp.asarray(edge_list)
     keep = jnp.asarray(keep_list)
-    cum = form.integrate(edges, center, params, region_low, region_high, lsf_fwhm)
+    cum = form.integrate(
+        edges, center, params, region_low, region_high, lsf_fwhm, wl_unit=wl_unit
+    )
     return (jnp.diff(cum) / jnp.diff(edges))[keep]
 
 
@@ -458,13 +460,12 @@ class TestNonConvolvableFormsIgnoreLSF:
         np.testing.assert_allclose(r1, r0, atol=1e-12)
 
     def test_blackbody_ignores_lsf(self):
+        from astropy import units as u
+
         form = Blackbody()
-        form._prepare(
-            1.0 * __import__('astropy').units.um, 2.0 * __import__('astropy').units.um
-        )
         params = {'scale': 1.0, 'temperature': 5000.0, 'norm_wav': 1.5}
-        r0 = form.evaluate(self.wavelength, 1.5, params, 1.0, 2.0, 0.0)
-        r1 = form.evaluate(self.wavelength, 1.5, params, 1.0, 2.0, 0.05)
+        r0 = form.evaluate(self.wavelength, 1.5, params, 1.0, 2.0, 0.0, wl_unit=u.um)
+        r1 = form.evaluate(self.wavelength, 1.5, params, 1.0, 2.0, 0.05, wl_unit=u.um)
         np.testing.assert_allclose(r1, r0, atol=1e-12)
 
 
@@ -480,13 +481,14 @@ class TestDefaultIntegrate:
         from astropy import units as u
 
         form = Blackbody()
-        form._prepare(1.0 * u.um, 2.0 * u.um)
         low = jnp.linspace(1.0, 1.9, 90)
         high = low + 0.01
         params = {'scale': 1.0, 'temperature': 5000.0, 'norm_wav': 1.5}
         mid = (low + high) / 2.0
-        integrated = _integrate_per_pixel(form, low, high, 1.5, params, 1.0, 2.0, 0.0)
-        evaluated = form.evaluate(mid, 1.5, params, 1.0, 2.0, 0.0)
+        integrated = _integrate_per_pixel(
+            form, low, high, 1.5, params, 1.0, 2.0, 0.0, wl_unit=u.um
+        )
+        evaluated = form.evaluate(mid, 1.5, params, 1.0, 2.0, 0.0, wl_unit=u.um)
         np.testing.assert_allclose(integrated, evaluated, atol=1e-12)
 
 

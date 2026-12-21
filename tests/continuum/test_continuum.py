@@ -1044,7 +1044,7 @@ class TestBlackbody:
             'temperature': jnp.array(5000.0),
             'norm_wav': jnp.array(1.0),
         }
-        result = Blackbody().evaluate(wl, 1.0, params, 0.5, 2.0)
+        result = Blackbody().evaluate(wl, 1.0, params, 0.5, 2.0, wl_unit=u.um)
         assert result.shape == wl.shape
 
     def test_evaluate_positive(self):
@@ -1054,7 +1054,7 @@ class TestBlackbody:
             'temperature': jnp.array(5000.0),
             'norm_wav': jnp.array(1.0),
         }
-        result = Blackbody().evaluate(wl, 1.0, params, 0.5, 2.0)
+        result = Blackbody().evaluate(wl, 1.0, params, 0.5, 2.0, wl_unit=u.um)
         assert jnp.all(result > 0)
 
     def test_evaluate_equals_scale_at_norm_wav(self):
@@ -1064,7 +1064,9 @@ class TestBlackbody:
             'temperature': jnp.array(5000.0),
             'norm_wav': jnp.array(nw),
         }
-        val = Blackbody().evaluate(jnp.array([nw]), nw, params, _OBS_LOW, _OBS_HIGH)
+        val = Blackbody().evaluate(
+            jnp.array([nw]), nw, params, _OBS_LOW, _OBS_HIGH, wl_unit=u.um
+        )
         assert val[0] == pytest.approx(2.5, rel=1e-5)
 
     def test_evaluate_consistent_across_unit_conversions(self):
@@ -1085,9 +1087,11 @@ class TestBlackbody:
             'norm_wav': jnp.array(0.55),
         }
         val_aa = region_aa.form.evaluate(
-            jnp.array([5500.0]), 5500.0, params_aa, 5000.0, 6000.0
+            jnp.array([5500.0]), 5500.0, params_aa, 5000.0, 6000.0, wl_unit=u.AA
         )
-        val_um = region_um.form.evaluate(jnp.array([0.55]), 0.55, params_um, 0.5, 0.6)
+        val_um = region_um.form.evaluate(
+            jnp.array([0.55]), 0.55, params_um, 0.5, 0.6, wl_unit=u.um
+        )
         # Results should be equal at the same physical wavelength
         assert float(val_aa[0]) == pytest.approx(float(val_um[0]), rel=1e-5)
 
@@ -1113,7 +1117,7 @@ class TestModifiedBlackbody:
             'norm_wav': jnp.array(nw),
         }
         val = ModifiedBlackbody().evaluate(
-            jnp.array([nw]), nw, params, _OBS_LOW, _OBS_HIGH
+            jnp.array([nw]), nw, params, _OBS_LOW, _OBS_HIGH, wl_unit=u.um
         )
         assert val[0] == pytest.approx(3.0, rel=1e-5)
 
@@ -1147,7 +1151,7 @@ class TestAttenuatedBlackbody:
             'norm_wav': jnp.array(nw),
         }
         val = AttenuatedBlackbody().evaluate(
-            jnp.array([nw]), nw, params, _OBS_LOW, _OBS_HIGH
+            jnp.array([nw]), nw, params, _OBS_LOW, _OBS_HIGH, wl_unit=u.um
         )
         assert val[0] == pytest.approx(1.5, rel=1e-5)
 
@@ -1945,35 +1949,45 @@ class TestDLAPowerLaw:
         f, params = _make_dla()
         params['b'] = -20.0
         wl = jnp.linspace(0.1213, 0.1220, 50)  # straddles the Lya core at z_sys=0
-        out = f.evaluate(wl, 0.12, params, _DLA_LOW, _DLA_HIGH, z_sys=0.0)
+        out = f.evaluate(wl, 0.12, params, _DLA_LOW, _DLA_HIGH, z_sys=0.0, wl_unit=u.um)
         assert bool(jnp.all(jnp.isfinite(out)))
         assert bool(jnp.all(out >= 0.0))
 
     def test_evaluate_returns_correct_shape(self):
         f, params = _make_dla()
-        out = f.evaluate(_DLA_WL, 0.12, params, _DLA_LOW, _DLA_HIGH, z_sys=0.0)
+        out = f.evaluate(
+            _DLA_WL, 0.12, params, _DLA_LOW, _DLA_HIGH, z_sys=0.0, wl_unit=u.um
+        )
         assert out.shape == _DLA_WL.shape
 
     def test_zero_flux_blueward_lya(self):
         # At z_sys=0, wavelengths below 0.121567 um are blueward of Lya rest-frame.
         f, params = _make_dla()
         wl_blue = jnp.array([0.09, 0.10, 0.11])
-        out = f.evaluate(wl_blue, 0.10, params, _DLA_LOW, _DLA_HIGH, z_sys=0.0)
+        out = f.evaluate(
+            wl_blue, 0.10, params, _DLA_LOW, _DLA_HIGH, z_sys=0.0, wl_unit=u.um
+        )
         assert jnp.all(out == 0.0)
 
     def test_nonzero_flux_redward_lya(self):
         # At z_sys=0, wavelengths above 0.121567 um are redward of Lya.
         f, params = _make_dla()
         wl_red = jnp.array([0.13, 0.14, 0.15])
-        out = f.evaluate(wl_red, 0.14, params, _DLA_LOW, _DLA_HIGH, z_sys=0.0)
+        out = f.evaluate(
+            wl_red, 0.14, params, _DLA_LOW, _DLA_HIGH, z_sys=0.0, wl_unit=u.um
+        )
         assert jnp.all(out > 0.0)
 
     def test_high_nhi_suppresses_flux_near_lya(self):
         f, params_hi = _make_dla()
         params_lo = {**params_hi, 'log_NHI': 17.0}
         wl_near = jnp.array([0.125, 0.130])
-        out_hi = f.evaluate(wl_near, 0.13, params_hi, _DLA_LOW, _DLA_HIGH, z_sys=0.0)
-        out_lo = f.evaluate(wl_near, 0.13, params_lo, _DLA_LOW, _DLA_HIGH, z_sys=0.0)
+        out_hi = f.evaluate(
+            wl_near, 0.13, params_hi, _DLA_LOW, _DLA_HIGH, z_sys=0.0, wl_unit=u.um
+        )
+        out_lo = f.evaluate(
+            wl_near, 0.13, params_lo, _DLA_LOW, _DLA_HIGH, z_sys=0.0, wl_unit=u.um
+        )
         assert jnp.all(out_hi < out_lo)
 
     def test_far_redward_recovers_power_law(self):
@@ -1988,7 +2002,9 @@ class TestDLAPowerLaw:
             'b': 30.0,
             'redshift': 0.0,
         }
-        out = f.evaluate(jnp.array([1.0]), 1.0, params, 0.9, 1.1, z_sys=0.0)
+        out = f.evaluate(
+            jnp.array([1.0]), 1.0, params, 0.9, 1.1, z_sys=0.0, wl_unit=u.um
+        )
         # At norm_wav the power law evaluates to scale=1.0
         assert float(out[0]) == pytest.approx(1.0, rel=1e-4)
 
@@ -1997,27 +2013,39 @@ class TestDLAPowerLaw:
         f, params_base = _make_dla()
         wl = jnp.linspace(0.121, 0.14, 50)
         out_z0 = f.evaluate(
-            wl, 0.13, {**params_base, 'redshift': 0.0}, _DLA_LOW, _DLA_HIGH, z_sys=0.0
+            wl,
+            0.13,
+            {**params_base, 'redshift': 0.0},
+            _DLA_LOW,
+            _DLA_HIGH,
+            z_sys=0.0,
+            wl_unit=u.um,
         )
         out_zp = f.evaluate(
-            wl, 0.13, {**params_base, 'redshift': 0.05}, _DLA_LOW, _DLA_HIGH, z_sys=0.0
+            wl,
+            0.13,
+            {**params_base, 'redshift': 0.05},
+            _DLA_LOW,
+            _DLA_HIGH,
+            z_sys=0.0,
+            wl_unit=u.um,
         )
         assert not jnp.allclose(out_z0, out_zp)
 
-    def test_default_unit_is_prepared_unit_um(self):
+    def test_unit_factor_converts_from_wl_unit(self):
         f = DLAPowerLaw()
-        f._prepare(low=1.0 * u.um, high=2.0 * u.um)
-        assert f._unit_factor(u.AA) == pytest.approx(1e4, rel=1e-6)
-
-    def test_default_unit_is_prepared_unit_aa(self):
-        f = DLAPowerLaw()
-        f._prepare(low=1000.0 * u.AA, high=2000.0 * u.AA)
-        assert f._unit_factor(u.AA) == pytest.approx(1.0, rel=1e-6)
-
-    def test_explicit_wl_unit_overrides_prepared_unit(self):
-        f = DLAPowerLaw()
-        f._prepare(low=1000.0 * u.AA, high=2000.0 * u.AA)
         assert f._unit_factor(u.AA, u.um) == pytest.approx(1e4, rel=1e-6)
+        assert f._unit_factor(u.AA, u.AA) == pytest.approx(1.0, rel=1e-6)
+
+    @pytest.mark.parametrize(
+        'form', [Blackbody(), ModifiedBlackbody(), AttenuatedBlackbody(), DLAPowerLaw()]
+    )
+    def test_missing_wl_unit_raises(self, form):
+        # Guessing the unit (e.g. from the region's authoring unit) caused GH 30.
+        params = {n: 1.0 for n in form.param_names()}
+        params.update({'temperature': 5000.0, 'b': 50.0, 'log_NHI': 20.0})
+        with pytest.raises(ValueError, match='wl_unit'):
+            form.evaluate(jnp.array([1.0]), 1.0, params, 0.9, 1.1)
 
     def test_to_dict(self):
         assert DLAPowerLaw().to_dict() == {'type': 'DLAPowerLaw'}

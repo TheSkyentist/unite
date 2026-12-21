@@ -86,7 +86,8 @@ def fit_continuum_form(
     wl_unit : astropy.units.UnitBase, optional
         Unit of *wavelength*, *obs_low*, *obs_high*, *center* and *norm_wav*;
         passed to ``form.evaluate`` so unit-dependent forms convert correctly.
-        ``None`` uses the unit of the region the form was prepared for.
+        Required by forms that convert wavelengths internally (the blackbodies
+        and ``DLAPowerLaw``).
 
     Returns
     -------

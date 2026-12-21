@@ -1316,7 +1316,14 @@ class TestREWUsesSystemicRedshift:
         def cont_at(z):
             return float(
                 form.evaluate(
-                    jnp.asarray(obs_wl), obs_center, cparams, obs_low, obs_high, 0.0, z
+                    jnp.asarray(obs_wl),
+                    obs_center,
+                    cparams,
+                    obs_low,
+                    obs_high,
+                    0.0,
+                    z,
+                    args.canonical_unit,
                 )
             )
 

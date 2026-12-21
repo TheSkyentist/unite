@@ -127,9 +127,11 @@ class TestFitNonlinear:
         """Blackbody fit converges to reasonable parameters."""
         form = Blackbody()
         true_params = {'scale': 1e-3, 'temperature': 5000.0, 'norm_wav': CENTER}
-        flux = form.evaluate(WL, CENTER, true_params, OBS_LOW, OBS_HIGH)
+        flux = form.evaluate(WL, CENTER, true_params, OBS_LOW, OBS_HIGH, wl_unit=u.um)
 
-        result = fit_continuum_form(form, WL, flux, ERROR, CENTER, OBS_LOW, OBS_HIGH)
+        result = fit_continuum_form(
+            form, WL, flux, ERROR, CENTER, OBS_LOW, OBS_HIGH, wl_unit=u.um
+        )
 
         assert isinstance(result, ContinuumFitResult)
         assert result.params['temperature'] == pytest.approx(5000.0, rel=0.05)
@@ -173,9 +175,11 @@ class TestFitNonlinear:
             'beta': 2.0,
             'norm_wav': CENTER,
         }
-        flux = form.evaluate(WL, CENTER, true_params, OBS_LOW, OBS_HIGH)
+        flux = form.evaluate(WL, CENTER, true_params, OBS_LOW, OBS_HIGH, wl_unit=u.um)
 
-        result = fit_continuum_form(form, WL, flux, ERROR, CENTER, OBS_LOW, OBS_HIGH)
+        result = fit_continuum_form(
+            form, WL, flux, ERROR, CENTER, OBS_LOW, OBS_HIGH, wl_unit=u.um
+        )
 
         assert isinstance(result, ContinuumFitResult)
         assert 'temperature' in result.params
@@ -186,19 +190,29 @@ class TestFitNonlinear:
         """chi2_red is a float (not None) for well-constrained nonlinear fit."""
         form = Blackbody()
         true_params = {'scale': 1e-3, 'temperature': 5000.0, 'norm_wav': CENTER}
-        flux = form.evaluate(WL, CENTER, true_params, OBS_LOW, OBS_HIGH)
+        flux = form.evaluate(WL, CENTER, true_params, OBS_LOW, OBS_HIGH, wl_unit=u.um)
 
-        result = fit_continuum_form(form, WL, flux, ERROR, CENTER, OBS_LOW, OBS_HIGH)
+        result = fit_continuum_form(
+            form, WL, flux, ERROR, CENTER, OBS_LOW, OBS_HIGH, wl_unit=u.um
+        )
         assert result.chi2_red is not None
 
     def test_nonlinear_explicit_norm_wav(self):
         """Explicit norm_wav is used in nonlinear fit."""
         form = Blackbody()
         true_params = {'scale': 1e-3, 'temperature': 5000.0, 'norm_wav': 0.9}
-        flux = form.evaluate(WL, CENTER, true_params, OBS_LOW, OBS_HIGH)
+        flux = form.evaluate(WL, CENTER, true_params, OBS_LOW, OBS_HIGH, wl_unit=u.um)
 
         result = fit_continuum_form(
-            form, WL, flux, ERROR * 1e-3, CENTER, OBS_LOW, OBS_HIGH, norm_wav=0.9
+            form,
+            WL,
+            flux,
+            ERROR * 1e-3,
+            CENTER,
+            OBS_LOW,
+            OBS_HIGH,
+            norm_wav=0.9,
+            wl_unit=u.um,
         )
         assert result.params['norm_wav'] == pytest.approx(0.9)
 
@@ -242,13 +256,21 @@ def test_dla_fit_recovers_params(with_dla):
         'redshift': 0.0,
     }
     if with_dla:
-        flux = form.evaluate(wl, center, true, wl[0], wl[-1], z_sys=Z_DLA)
+        flux = form.evaluate(wl, center, true, wl[0], wl[-1], z_sys=Z_DLA, wl_unit=u.um)
     else:
         flux = 1e-19 * (wl / center) ** -0.8
     flux = flux + np.random.default_rng(0).normal(0, 1e-21, flux.shape)
 
     result = fit_continuum_form(
-        form, wl, flux, DLA_ERROR, center, float(wl[0]), float(wl[-1]), z_sys=Z_DLA
+        form,
+        wl,
+        flux,
+        DLA_ERROR,
+        center,
+        float(wl[0]),
+        float(wl[-1]),
+        z_sys=Z_DLA,
+        wl_unit=u.um,
     )
     assert all(np.isfinite(v) for v in result.params.values()), result.params
     assert result.chi2_red is None or np.isfinite(result.chi2_red)

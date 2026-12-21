@@ -397,8 +397,9 @@ class ContinuumForm(ABC):
             ``params['norm_wav']``.  Forms that work internally in a fixed
             unit (e.g. microns or Angstroms) use it to convert, so the same
             form evaluates correctly whatever unit the caller works in.
-            ``None`` (default) falls back to the unit of the region the form
-            was prepared for.
+            Required by forms that convert internally (the blackbodies and
+            :class:`DLAPowerLaw`), which raise ``ValueError`` without it;
+            ignored by the others.
 
         Returns
         -------
@@ -553,19 +554,27 @@ class ContinuumForm(ABC):
     def __hash__(self) -> int:
         return hash(type(self).__name__)
 
-    def _unit_factor(self, to: u.UnitBase, wl_unit: u.UnitBase | None = None) -> float:
+    def _unit_factor(self, to: u.UnitBase, wl_unit: u.UnitBase | None) -> float:
         """Return the factor converting wavelengths in ``wl_unit`` to ``to``.
 
         ``wl_unit`` is a static (non-traced) astropy unit, so the result is a
         Python float that JAX folds into the compiled graph as a constant.
-        With ``wl_unit=None`` the unit of the region the form was prepared
-        for is used (``_prepared_unit``, set by :meth:`_prepare` in forms that
-        need it).
-        """
-        unit = wl_unit if wl_unit is not None else self._prepared_unit
-        return _get_conversion_factor(unit, to)
 
-    _prepared_unit: u.UnitBase = u.um
+        Raises
+        ------
+        ValueError
+            If ``wl_unit`` is ``None``.  Forms that convert internally cannot
+            guess the caller's unit, and guessing (e.g. from the unit the region
+            was written in) is what caused GH issue 30.
+        """
+        if wl_unit is None:
+            msg = (
+                f'{type(self).__name__} converts wavelengths internally and needs '
+                'the unit of the wavelengths passed to evaluate()/integrate(); '
+                'pass wl_unit=<astropy unit>.'
+            )
+            raise ValueError(msg)
+        return _get_conversion_factor(wl_unit, to)
 
     def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
         """Adapt the form to the specific continuum region.
@@ -1683,9 +1692,6 @@ class Blackbody(ContinuumForm):
       Default prior: ``Fixed(region_center)``.
     """
 
-    def __init__(self) -> None:
-        self._prepared_unit = u.um
-
     @override
     def param_names(self) -> tuple[str, ...]:
         return ('scale', 'temperature', 'norm_wav')
@@ -1728,11 +1734,6 @@ class Blackbody(ContinuumForm):
         return params['scale'] * bb
 
     @override
-    def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
-        """Remember the region's wavelength unit (default for ``wl_unit=None``)."""
-        self._prepared_unit = low.unit
-
-    @override
     def to_dict(self) -> dict:
         return {'type': 'Blackbody'}
 
@@ -1773,9 +1774,6 @@ class ModifiedBlackbody(ContinuumForm):
     * ``norm_wav`` — Reference wavelength.
       Default prior: ``Fixed(region_center)``.
     """
-
-    def __init__(self) -> None:
-        self._prepared_unit = u.um
 
     @override
     def param_names(self) -> tuple[str, ...]:
@@ -1820,11 +1818,6 @@ class ModifiedBlackbody(ContinuumForm):
         bb = planck_function(wl_um, params['temperature'], nw_um)
         modifier = (wl_um / nw_um) ** params['beta']
         return params['scale'] * bb * modifier
-
-    @override
-    def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
-        """Remember the region's wavelength unit (default for ``wl_unit=None``)."""
-        self._prepared_unit = low.unit
 
     @override
     def to_dict(self) -> dict:
@@ -1889,9 +1882,8 @@ class AttenuatedBlackbody(ContinuumForm):
             raise ValueError(
                 f'lambda_ext must be an astropy Quantity with length units, got {lambda_ext}'
             )
-        # Float used in evaluate(); initially microns, updated by _prepare().
+        # Float used in evaluate().
         self._lambda_ext_um: float = float(self._lambda_ext.to(u.um).value)
-        self._prepared_unit = u.um
 
     @property
     def lambda_ext(self) -> u.Quantity:
@@ -1945,11 +1937,6 @@ class AttenuatedBlackbody(ContinuumForm):
         ext_pivot = (nw_um / self._lambda_ext_um) ** params['alpha']
         extinction = jnp.exp(-params['tau_v'] * (ext_data - ext_pivot))
         return params['scale'] * bb * extinction
-
-    @override
-    def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
-        """Remember the region's wavelength unit (default for ``wl_unit=None``)."""
-        self._prepared_unit = low.unit
 
     @override
     def to_dict(self) -> dict:
@@ -2405,10 +2392,6 @@ class DLAPowerLaw(ContinuumForm):
       Default prior: ``Uniform(-0.05, 0.05)``.
     """
 
-    def __init__(self) -> None:
-        # Default unit for wl_unit=None; set by _prepare().
-        self._prepared_unit = u.AA
-
     @override
     def param_names(self) -> tuple[str, ...]:
         return ('scale', 'beta', 'norm_wav', 'log_NHI', 'b', 'redshift')
@@ -2442,11 +2425,6 @@ class DLAPowerLaw(ContinuumForm):
         # b = 0 divides by zero in the Voigt damping parameter and N_HI = 1 cm^-2
         # is unphysical; start inside the default-prior ranges instead.
         return {'beta': -1.5, 'log_NHI': 20.0, 'b': 50.0}
-
-    @override
-    def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
-        """Remember the region's wavelength unit (default for ``wl_unit=None``)."""
-        self._prepared_unit = low.unit
 
     @override
     def evaluate(
