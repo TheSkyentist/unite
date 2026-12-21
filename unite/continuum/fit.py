@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import astropy.units as u
 import jax
 import jax.numpy as jnp
 from jax.typing import ArrayLike
@@ -51,6 +52,7 @@ def fit_continuum_form(
     obs_high: float,
     norm_wav: float | None = None,
     z_sys: float = 0.0,
+    wl_unit: u.UnitBase | None = None,
 ) -> ContinuumFitResult:
     """Fit a continuum form to data using least squares.
 
@@ -81,6 +83,10 @@ def fit_continuum_form(
         Systemic redshift passed to ``form.evaluate``.  Only forms whose
         shape depends on the rest frame (e.g. ``DLAPowerLaw``) use it.
         Default ``0.0``.
+    wl_unit : astropy.units.UnitBase, optional
+        Unit of *wavelength*, *obs_low*, *obs_high*, *center* and *norm_wav*;
+        passed to ``form.evaluate`` so unit-dependent forms convert correctly.
+        ``None`` uses the unit of the region the form was prepared for.
 
     Returns
     -------
@@ -113,6 +119,7 @@ def fit_continuum_form(
             fitted_names,
             dof,
             z_sys,
+            wl_unit,
         )
     return _fit_nonlinear(
         form,
@@ -126,6 +133,7 @@ def fit_continuum_form(
         fitted_names,
         dof,
         z_sys=z_sys,
+        wl_unit=wl_unit,
     )
 
 
@@ -146,6 +154,7 @@ def _fit_linear(
     fitted_names,
     dof,
     z_sys=0.0,
+    wl_unit=None,
 ):
     """Weighted least squares for linear forms."""
     # Build design matrix: evaluate form with one parameter = 1, rest = 0.
@@ -154,7 +163,9 @@ def _fit_linear(
         params = {p: 0.0 for p in form.param_names()}
         params['norm_wav'] = nw
         params[target_name] = 1.0
-        col = form.evaluate(wavelength, center, params, obs_low, obs_high, z_sys=z_sys)
+        col = form.evaluate(
+            wavelength, center, params, obs_low, obs_high, z_sys=z_sys, wl_unit=wl_unit
+        )
         columns.append(col)
 
     design = jnp.stack(columns, axis=-1)  # (n_data, n_params)
@@ -197,6 +208,7 @@ def _fit_nonlinear(
     fitted_names,
     dof,
     z_sys=0.0,
+    wl_unit=None,
     max_iter=30,
     tol=1e-8,
 ):
@@ -207,7 +219,13 @@ def _fit_nonlinear(
         params_dict = {name: param_vec[i] for i, name in enumerate(fitted_names)}
         params_dict['norm_wav'] = nw
         model = form.evaluate(
-            wavelength, center, params_dict, obs_low, obs_high, z_sys=z_sys
+            wavelength,
+            center,
+            params_dict,
+            obs_low,
+            obs_high,
+            z_sys=z_sys,
+            wl_unit=wl_unit,
         )
         return (flux - model) / error
 
@@ -256,7 +274,7 @@ def _fit_nonlinear(
     # Evaluate final model.
     full_params = dict(params_dict)
     model = form.evaluate(
-        wavelength, center, full_params, obs_low, obs_high, z_sys=z_sys
+        wavelength, center, full_params, obs_low, obs_high, z_sys=z_sys, wl_unit=wl_unit
     )
 
     residuals = (flux - model) / error

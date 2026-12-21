@@ -195,7 +195,14 @@ def eval_continuum_regions(
             else:
                 in_region = region_mask[k]
             region_cont = args.cont_forms[k].evaluate(
-                wavelength, obs_center, cont_params, obs_low, obs_high, lsf_fwhm, z_sys
+                wavelength,
+                obs_center,
+                cont_params,
+                obs_low,
+                obs_high,
+                lsf_fwhm,
+                z_sys,
+                args.canonical_unit,
             )
             regions.append(jnp.where(in_region, region_cont, 0.0))
     return regions
@@ -269,7 +276,14 @@ def integrate_continuum_regions(
                 else lsf_arr[k]
             )
             cum = form.integrate(
-                edges, obs_center, cont_params, obs_low, obs_high, lsf_k, z_sys
+                edges,
+                obs_center,
+                cont_params,
+                obs_low,
+                obs_high,
+                lsf_k,
+                z_sys,
+                args.canonical_unit,
             )
             per_pixel_avg = jnp.diff(cum) / widths
             per_region.append(jnp.where(in_region, per_pixel_avg, 0.0))

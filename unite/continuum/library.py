@@ -361,6 +361,7 @@ class ContinuumForm(ABC):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         """Evaluate the (optionally LSF-convolved) continuum model.
 
@@ -391,6 +392,13 @@ class ContinuumForm(ABC):
             rest-frame (e.g. :class:`Template`) use this to convert
             observed-frame wavelengths to rest-frame.  Most forms ignore
             it.  Default ``0.0``.
+        wl_unit : astropy.units.UnitBase, optional
+            Unit of *wavelength*, *obs_low*, *obs_high* and
+            ``params['norm_wav']``.  Forms that work internally in a fixed
+            unit (e.g. microns or Angstroms) use it to convert, so the same
+            form evaluates correctly whatever unit the caller works in.
+            ``None`` (default) falls back to the unit of the region the form
+            was prepared for.
 
         Returns
         -------
@@ -407,6 +415,7 @@ class ContinuumForm(ABC):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         """Cumulative continuum integral evaluated at edges.
 
@@ -436,6 +445,8 @@ class ContinuumForm(ABC):
         z_sys : float, optional
             Systemic redshift; passed through to :meth:`evaluate`.
             Default ``0.0``.
+        wl_unit : astropy.units.UnitBase, optional
+            Unit of *edges*; passed through to :meth:`evaluate`.
 
         Returns
         -------
@@ -445,7 +456,9 @@ class ContinuumForm(ABC):
         edges_arr = jnp.asarray(edges)
         mids = 0.5 * (edges_arr[1:] + edges_arr[:-1])
         widths = jnp.diff(edges_arr)
-        vals = self.evaluate(mids, center, params, obs_low, obs_high, lsf_fwhm, z_sys)
+        vals = self.evaluate(
+            mids, center, params, obs_low, obs_high, lsf_fwhm, z_sys, wl_unit
+        )
         return jnp.concatenate(
             [jnp.zeros(1, edges_arr.dtype), jnp.cumsum(vals * widths)]
         )
@@ -539,6 +552,20 @@ class ContinuumForm(ABC):
 
     def __hash__(self) -> int:
         return hash(type(self).__name__)
+
+    def _unit_factor(self, to: u.UnitBase, wl_unit: u.UnitBase | None = None) -> float:
+        """Return the factor converting wavelengths in ``wl_unit`` to ``to``.
+
+        ``wl_unit`` is a static (non-traced) astropy unit, so the result is a
+        Python float that JAX folds into the compiled graph as a constant.
+        With ``wl_unit=None`` the unit of the region the form was prepared
+        for is used (``_prepared_unit``, set by :meth:`_prepare` in forms that
+        need it).
+        """
+        unit = wl_unit if wl_unit is not None else self._prepared_unit
+        return _get_conversion_factor(unit, to)
+
+    _prepared_unit: u.UnitBase = u.um
 
     def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
         """Adapt the form to the specific continuum region.
@@ -694,6 +721,7 @@ class Linear(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         nw = params['norm_wav']
         return params['scale'] + jnp.tan(params['angle']) * (wavelength - nw)
@@ -708,6 +736,7 @@ class Linear(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # Linear is preserved exactly under Gaussian convolution, so LSF is a
         # no-op.  The antiderivative of ``scale + slope * (λ - nw)`` is
@@ -806,6 +835,7 @@ class Polynomial(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         nw = params['norm_wav']
         x = wavelength - nw
@@ -826,6 +856,7 @@ class Polynomial(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         nw = params['norm_wav']
         x = jnp.asarray(edges) - nw
@@ -975,6 +1006,7 @@ class Chebyshev(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         x, scale_factor = _normalize_wavelength(
             wavelength, center, obs_low, obs_high, self._stretch
@@ -1002,6 +1034,7 @@ class Chebyshev(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         x, scale_factor = _normalize_wavelength(
             edges, center, obs_low, obs_high, self._stretch
@@ -1125,6 +1158,7 @@ class Legendre(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         x, scale_factor = _normalize_wavelength(
             wavelength, center, obs_low, obs_high, 1.0
@@ -1147,6 +1181,7 @@ class Legendre(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         x, scale_factor = _normalize_wavelength(edges, center, obs_low, obs_high, 1.0)
         leg_coeffs = jnp.array(
@@ -1275,6 +1310,7 @@ class BSpline(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # LSF convolution is not supported for BSpline (non-polynomial basis).
         # Normalize wavelengths relative to the knot range
@@ -1450,6 +1486,7 @@ class Bernstein(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # u ∈ [-1, 1]; t = (u + 1) / 2 ∈ [0, 1] for Bernstein basis.
         u, scale_factor = _normalize_wavelength(
@@ -1482,6 +1519,7 @@ class Bernstein(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         u, scale_factor = _normalize_wavelength(
             edges, center, obs_low, obs_high, self._stretch
@@ -1572,6 +1610,7 @@ class PowerLaw(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # LSF convolution is not supported for PowerLaw.
         nw = params['norm_wav']
@@ -1587,6 +1626,7 @@ class PowerLaw(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # LSF convolution is not supported for PowerLaw (same as evaluate).
         # Returns cumulative antiderivative at edges; diff/widths gives pixel averages.
@@ -1644,7 +1684,7 @@ class Blackbody(ContinuumForm):
     """
 
     def __init__(self) -> None:
-        self._micron_factor: float = 1.0
+        self._prepared_unit = u.um
 
     @override
     def param_names(self) -> tuple[str, ...]:
@@ -1678,17 +1718,19 @@ class Blackbody(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # LSF convolution is not supported for Blackbody.
-        wl_um = wavelength * self._micron_factor
-        nw_um = params['norm_wav'] * self._micron_factor
+        factor = self._unit_factor(u.um, wl_unit)
+        wl_um = wavelength * factor
+        nw_um = params['norm_wav'] * factor
         bb = planck_function(wl_um, params['temperature'], nw_um)
         return params['scale'] * bb
 
     @override
     def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
-        """Compute the micron conversion factor for the region's wavelength unit."""
-        self._micron_factor = _get_conversion_factor(low.unit, u.um)
+        """Remember the region's wavelength unit (default for ``wl_unit=None``)."""
+        self._prepared_unit = low.unit
 
     @override
     def to_dict(self) -> dict:
@@ -1733,7 +1775,7 @@ class ModifiedBlackbody(ContinuumForm):
     """
 
     def __init__(self) -> None:
-        self._micron_factor: float = 1.0
+        self._prepared_unit = u.um
 
     @override
     def param_names(self) -> tuple[str, ...]:
@@ -1769,18 +1811,20 @@ class ModifiedBlackbody(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # LSF convolution is not supported for ModifiedBlackbody.
-        wl_um = wavelength * self._micron_factor
-        nw_um = params['norm_wav'] * self._micron_factor
+        factor = self._unit_factor(u.um, wl_unit)
+        wl_um = wavelength * factor
+        nw_um = params['norm_wav'] * factor
         bb = planck_function(wl_um, params['temperature'], nw_um)
         modifier = (wl_um / nw_um) ** params['beta']
         return params['scale'] * bb * modifier
 
     @override
     def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
-        """Compute the micron conversion factor for the region's wavelength unit."""
-        self._micron_factor = _get_conversion_factor(low.unit, u.um)
+        """Remember the region's wavelength unit (default for ``wl_unit=None``)."""
+        self._prepared_unit = low.unit
 
     @override
     def to_dict(self) -> dict:
@@ -1847,8 +1891,7 @@ class AttenuatedBlackbody(ContinuumForm):
             )
         # Float used in evaluate(); initially microns, updated by _prepare().
         self._lambda_ext_um: float = float(self._lambda_ext.to(u.um).value)
-        # Conversion factor from canonical unit to microns.
-        self._micron_factor: float = 1.0
+        self._prepared_unit = u.um
 
     @property
     def lambda_ext(self) -> u.Quantity:
@@ -1891,10 +1934,12 @@ class AttenuatedBlackbody(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # LSF convolution is not supported for AttenuatedBlackbody.
-        wl_um = wavelength * self._micron_factor
-        nw_um = params['norm_wav'] * self._micron_factor
+        factor = self._unit_factor(u.um, wl_unit)
+        wl_um = wavelength * factor
+        nw_um = params['norm_wav'] * factor
         bb = planck_function(wl_um, params['temperature'], nw_um)
         ext_data = (wl_um / self._lambda_ext_um) ** params['alpha']
         ext_pivot = (nw_um / self._lambda_ext_um) ** params['alpha']
@@ -1903,8 +1948,8 @@ class AttenuatedBlackbody(ContinuumForm):
 
     @override
     def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
-        """Compute the conversion factors for the region's wavelength unit."""
-        self._micron_factor = _get_conversion_factor(low.unit, u.um)
+        """Remember the region's wavelength unit (default for ``wl_unit=None``)."""
+        self._prepared_unit = low.unit
 
     @override
     def to_dict(self) -> dict:
@@ -2169,6 +2214,7 @@ class Template(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         # lsf_fwhm is intentionally ignored: Template returns raw interpolated
         # values. In analytic mode no LSF convolution is applied. In convolution
@@ -2360,8 +2406,8 @@ class DLAPowerLaw(ContinuumForm):
     """
 
     def __init__(self) -> None:
-        # Cached by _prepare(); conversion from canonical wavelength unit to Angstroms.
-        self._angstrom_factor: float = 1.0
+        # Default unit for wl_unit=None; set by _prepare().
+        self._prepared_unit = u.AA
 
     @override
     def param_names(self) -> tuple[str, ...]:
@@ -2399,8 +2445,8 @@ class DLAPowerLaw(ContinuumForm):
 
     @override
     def _prepare(self, low: u.Quantity, high: u.Quantity) -> None:
-        """Cache the Angström conversion factor for the region's wavelength unit."""
-        self._angstrom_factor = _get_conversion_factor(low.unit, u.AA)
+        """Remember the region's wavelength unit (default for ``wl_unit=None``)."""
+        self._prepared_unit = low.unit
 
     @override
     def evaluate(
@@ -2412,12 +2458,13 @@ class DLAPowerLaw(ContinuumForm):
         obs_high: float,
         lsf_fwhm: ArrayLike = 0.0,
         z_sys: float = 0.0,
+        wl_unit: u.UnitBase | None = None,
     ) -> Array:
         wl = jnp.asarray(wavelength)
         nw = params['norm_wav']
         pl = params['scale'] * (wl / nw) ** params['beta']
         z_dla = z_sys + params['redshift']
-        wave_rest_aa = wl * self._angstrom_factor / (1.0 + z_dla)
+        wave_rest_aa = wl * self._unit_factor(u.AA, wl_unit) / (1.0 + z_dla)
         nhi = 10.0 ** params['log_NHI']
         tau = _tau_dla(wave_rest_aa, nhi, params['b'])
         transmission = jnp.where(wave_rest_aa > _LYA_AA, jnp.exp(-tau), 0.0)

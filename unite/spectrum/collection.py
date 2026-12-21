@@ -345,7 +345,9 @@ class Spectra:
             return mask
 
         # --- Helper: fit continuum form in a region ---
-        def _fit_continuum_region(wl, flux, error, obs_low, obs_high, line_mask, form):
+        def _fit_continuum_region(
+            wl, flux, error, obs_low, obs_high, line_mask, form, wl_unit
+        ):
             """Fit the region's continuum form to unmasked pixels.
 
             Returns (model_on_region, in_region, good, chi2_red, fit_params).
@@ -372,11 +374,18 @@ class Spectra:
                 obs_low,
                 obs_high,
                 z_sys=z,
+                wl_unit=wl_unit,
             )
 
             # Evaluate on all in-region pixels.
             model_region = form.evaluate(
-                wl[in_region], center, result.params, obs_low, obs_high, z_sys=z
+                wl[in_region],
+                center,
+                result.params,
+                obs_low,
+                obs_high,
+                z_sys=z,
+                wl_unit=wl_unit,
             )
 
             return model_region, in_region, good, result.chi2_red, result.params
@@ -418,6 +427,7 @@ class Spectra:
                             obs_high,
                             line_mask,
                             region.form,
+                            spectrum.unit,
                         )
                     )
 

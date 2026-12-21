@@ -2004,15 +2004,20 @@ class TestDLAPowerLaw:
         )
         assert not jnp.allclose(out_z0, out_zp)
 
-    def test_prepare_sets_angstrom_factor_from_um(self):
+    def test_default_unit_is_prepared_unit_um(self):
         f = DLAPowerLaw()
         f._prepare(low=1.0 * u.um, high=2.0 * u.um)
-        assert f._angstrom_factor == pytest.approx(1e4, rel=1e-6)
+        assert f._unit_factor(u.AA) == pytest.approx(1e4, rel=1e-6)
 
-    def test_prepare_sets_angstrom_factor_from_aa(self):
+    def test_default_unit_is_prepared_unit_aa(self):
         f = DLAPowerLaw()
         f._prepare(low=1000.0 * u.AA, high=2000.0 * u.AA)
-        assert f._angstrom_factor == pytest.approx(1.0, rel=1e-6)
+        assert f._unit_factor(u.AA) == pytest.approx(1.0, rel=1e-6)
+
+    def test_explicit_wl_unit_overrides_prepared_unit(self):
+        f = DLAPowerLaw()
+        f._prepare(low=1000.0 * u.AA, high=2000.0 * u.AA)
+        assert f._unit_factor(u.AA, u.um) == pytest.approx(1e4, rel=1e-6)
 
     def test_to_dict(self):
         assert DLAPowerLaw().to_dict() == {'type': 'DLAPowerLaw'}
