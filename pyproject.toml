@@ -10,8 +10,7 @@ version = "3.13.1"
 dependencies = [
     "jax>=0.10.2",
     "numpy>=2.0",
-    "numpyro>=0.21.0,<0.23",
-    "scipy>=1.15",
+    "numpyro>=0.21.0",
     "astropy>=7.2.0,<9",
     "pyyaml>=6.0.1,<7",
 ]
@@ -35,6 +34,7 @@ test = [
     "pytest>=9.0.2, <10",
     "pytest-cov>=7.0.0, <8",
     "pytest-xdist>=3.0.0, <4",
+    "scipy>=1.15",
 ]
 docs = [
     "sphinx>=9.1.0, <10",
